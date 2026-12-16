@@ -1,23 +1,21 @@
 const API = '/api/votes';
 let currentQuestion = 0;
 let shownAt = Date.now();
+let userName = '';
+let currentVoterId = null;   // one fresh anonymous id per person, kept only in memory
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const $app = () => document.getElementById('app');
 
-/* ---------- identity (anonymous, per browser) ---------- */
-function voterId() {
-  let id = localStorage.getItem('pt_voter_id');
-  if (!id) {
-    id = (crypto.randomUUID && crypto.randomUUID()) ||
-      'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
-        const r = crypto.getRandomValues(new Uint8Array(1))[0] & 15;
-        return (c === 'x' ? r : (r & 3) | 8).toString(16);
-      });
-    localStorage.setItem('pt_voter_id', id);
-  }
-  return id;
+/* ---------- identity (one anonymous id per participant) ---------- */
+function newVoterId() {
+  return (crypto.randomUUID && crypto.randomUUID()) ||
+    'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+      const r = crypto.getRandomValues(new Uint8Array(1))[0] & 15;
+      return (c === 'x' ? r : (r & 3) | 8).toString(16);
+    });
 }
+const voterId = () => currentVoterId || (currentVoterId = newVoterId());
 
 /* ---------- sending votes (with offline retry queue) ---------- */
 const getPending = () => { try { return JSON.parse(localStorage.getItem('pt_pending') || '{}'); } catch { return {}; } };
@@ -48,7 +46,6 @@ async function fetchStats() {
 
 /* ---------- quiz ---------- */
 function askForName() {
-  if (localStorage.getItem('quiz_user_name')) return showQuestion();
   $app().innerHTML = `
     <div class="fade-in">
       <h1 class="text-4xl font-bold mb-4">People's Truth</h1>
@@ -66,7 +63,10 @@ function askForName() {
 function startQuiz() {
   const name = document.getElementById('nameInput').value.trim();
   if (!name) { alert('Please enter your name.'); return; }
-  localStorage.setItem('quiz_user_name', name);
+  userName = name;
+  currentVoterId = newVoterId();                 // new person = new voter
+  Object.keys(localStorage).filter(k => k.startsWith('vote_')).forEach(k => localStorage.removeItem(k));
+  currentQuestion = 0;
   showQuestion();
 }
 
@@ -93,7 +93,7 @@ function showQuestion() {
 function vote(id, opt) {
   localStorage.setItem('vote_' + id, opt);
   const queue = getPending();
-  queue[id] = {
+  queue[voterId() + ':' + id] = {
     questionId: id,
     choice: opt,
     voterId: voterId(),
@@ -111,14 +111,14 @@ function vote(id, opt) {
 function prevQuestion() { if (currentQuestion > 0) { currentQuestion--; showQuestion(); } }
 
 function showFinalResults() {
-  const name = esc(localStorage.getItem('quiz_user_name') || '');
+  const name = esc(userName);
   $app().innerHTML = `
     <div class="fade-in">
       <h1 class="text-3xl font-bold mb-2">People's Truth</h1>
       <h2 class="text-2xl mb-4">${name}, your journey ends here.</h2>
       <div class="flex gap-4 justify-center mb-4">
         <button onclick="showAnalytics()" class="px-4 py-2 bg-teal-600 text-white rounded">🧮 See what the world answered</button>
-        <button onclick="restart()" class="px-4 py-2 bg-blue-500 text-white rounded">Restart</button>
+        <button onclick="restart()" class="px-4 py-2 bg-blue-500 text-white rounded">Next person</button>
       </div>
     </div>`;
 }
@@ -184,7 +184,7 @@ async function showAnalytics() {
         <a href="https://www.facebook.com/sharer/sharer.php?u=" target="_blank" class="px-3 py-2 bg-blue-800 text-white rounded">Facebook</a>
         <button onclick="copyLink()" class="px-3 py-2 bg-gray-300 text-black rounded">Copy Link</button>
       </div>
-      <button onclick="restart()" class="mt-6 px-4 py-2 bg-blue-500 text-white rounded">Back to Quiz</button>
+      <button onclick="restart()" class="mt-6 px-4 py-2 bg-blue-500 text-white rounded">Next person</button>
     </div>`;
 }
 
